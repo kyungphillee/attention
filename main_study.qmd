@@ -1,0 +1,1133 @@
+---
+title: "Some Analysis"
+format: html
+editor: visual
+---
+
+```{r}
+# ─── 0) Setup ─────────────────────────────────────────────────────────────
+rm(list = ls())
+library(tidyverse)
+library(stringr)    # for str_wrap()
+library(broom)
+library(sandwich)
+library(lmtest)
+
+# ─── 1) Load & initial filter ────────────────────────────────────────────
+raw <- read_csv(
+  "/Users/kyungphillee/Library/CloudStorage/Dropbox/attention/merged_dataset.csv",
+  show_col_types = FALSE
+) %>%
+  slice(-1:-2) %>%          # drop metadata rows
+  filter(
+    mobile_phone != "No",    # only mobile respondents
+    tiktok_user   != "No"    # only TikTok/YouTube users
+  ) %>%
+  rename_with(str_trim)      # trim stray spaces in column names
+
+# ─── 2) Consent filtering & attrition counts ─────────────────────────────
+no_str <- "No, I would not like to take part in this study."
+
+df <- raw %>%
+  mutate(
+    dropped = case_when(
+      treatment == 0 & optional_consent_5     == no_str ~ TRUE,
+      treatment == 1 & optional_consent_10    == no_str ~ TRUE,
+      treatment == 2 & `optional_consent_5+5` == no_str ~ TRUE,
+      treatment == 3 & optional_consent_5y    == no_str ~ TRUE,
+      treatment == 4 & optional_consent_10y   == no_str ~ TRUE,
+      TRUE                                                ~ FALSE
+    )
+  ) %>%
+  filter(!dropped) %>%
+  select(-dropped)
+
+consent_counts <- tibble(
+  n_before = raw %>% count(treatment) %>% pull(n),
+  n_after  = df  %>% count(treatment) %>% pull(n)
+) %>%
+  mutate(
+    treatment = 0:4,
+    n_dropped = n_before - n_after
+  )
+print(consent_counts)
+
+# ─── 3) Treatment ↔ variable & label mapping ─────────────────────────────
+ad_map <- tribble(
+  ~treatment, ~ad_var,       ~arm_label,
+  0,          "ad_5m",       "5m TikTok",
+  1,          "ad_10m",      "10m TikTok",
+  2,          "ad_5m+5m",    "5m TikTok + 5m YouTube",
+  3,          "ad_5m_yt",    "5m YouTube",
+  4,          "ad_10m_yt",   "10m YouTube"
+)
+
+# ensure treatment is numeric for joins
+df <- df %>% mutate(treatment = as.numeric(treatment))
+
+# ─── 4) Make long format once ────────────────────────────────────────────
+base_long <- df %>%
+  pivot_longer(
+    cols      = ad_map$ad_var,
+    names_to  = "ad_var",
+    values_to = "response"
+  ) %>%
+  inner_join(ad_map, by = c("treatment", "ad_var"))
+
+# ─── 5) Define recall‐types A–D ─────────────────────────────────────────
+recall_types <- list(
+  brand             = "The brand",
+  product           = "The product",
+  brand_and_product = c("The brand", "The product"),
+  any               = c("The brand", "The product", "The brand and product")
+)
+
+# ─── 6) CI helper ───────────────────────────────────────────────────────
+make_ci <- function(data, success_vals) {
+  data %>%
+    group_by(arm_label) %>%
+    summarise(
+      successes = sum(response %in% success_vals),
+      total     = n(),
+      prop      = successes / total,
+      pct       = prop * 100,
+      se        = sqrt(prop * (1 - prop) / total),
+      ci_low    = pct - 1.96 * se * 100,
+      ci_high   = pct + 1.96 * se * 100,
+      .groups   = "drop"
+    )
+}
+
+# ─── 7) Build overall CI tables for each recall‐type ─────────────────────
+ci_tables <- map(
+  recall_types,
+  ~ base_long %>% make_ci(.x)
+)
+# ci_tables$brand, $product, $brand_and_product, $any
+
+# ─── 8) Gender‐split CI helper ──────────────────────────────────────────
+make_gender_ci <- function(data, success_vals) {
+  data %>%
+    filter(gender %in% c("Male", "Female")) %>%
+    group_by(gender, arm_label) %>%
+    summarise(
+      successes = sum(response %in% success_vals),
+      total     = n(),
+      prop      = successes / total,
+      pct       = prop * 100,
+      se        = sqrt(prop * (1 - prop) / total),
+      ci_low    = pct - 1.96 * se * 100,
+      ci_high   = pct + 1.96 * se * 100,
+      .groups   = "drop"
+    )
+}
+
+gender_ci_tables <- map(
+  recall_types,
+  ~ base_long %>% make_gender_ci(.x)
+)
+# gender_ci_tables$any, etc.
+
+# ─── 9) Gender‐rebalanced CI helper ─────────────────────────────────────
+make_rebalanced_ci <- function(gender_ci) {
+  gender_ci %>%
+    # keep only the four columns we need for the pivot:
+    select(gender, arm_label, successes, total) %>%
+    pivot_wider(
+      id_cols      = arm_label,                    # <— force id to just arm_label
+      names_from   = gender,
+      values_from  = c(successes, total),
+      values_fill  = list(successes = 0L, total = 0L)
+    ) %>%
+    transmute(
+      arm_label,
+      p_M      = successes_Male / total_Male,
+      se_M     = sqrt(p_M * (1 - p_M) / total_Male),
+      p_F      = successes_Female / total_Female,
+      se_F     = sqrt(p_F * (1 - p_F) / total_Female),
+      p_bal    = 0.5 * p_M + 0.5 * p_F,
+      se_bal   = sqrt(0.5^2 * se_M^2 + 0.5^2 * se_F^2),
+      pct      = p_bal * 100,
+      ci_low   = pct - 1.96 * se_bal * 100,
+      ci_high  = pct + 1.96 * se_bal * 100
+    )
+}
+
+
+rebalanced_ci_tables <- map(
+  gender_ci_tables,
+  make_rebalanced_ci
+)
+# rebalanced_ci_tables$brand, ..., $any
+
+# ─── 10) Set up fill palette & plotting fn ─────────────────────────────
+fill_colors <- c(
+  "5m TikTok"                  = "#A8C3E0",
+  "10m TikTok"                 = "#4A6FA5",
+  "5m TikTok + 5m YouTube"     = "#AED581",
+  "5m YouTube"                 = "#FFCC33",
+  "10m YouTube"                = "maroon"
+)
+
+plot_ci <- function(ci_df, y_lab, facet = NULL) {
+  p <- ggplot(ci_df, aes(x = arm_label, y = pct, fill = arm_label)) +
+    geom_col(show.legend = FALSE) +
+    geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                  width = 0.2, size = 0.5) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+              size = 6) +
+    scale_fill_manual(values = fill_colors) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+    scale_x_discrete(limits = ad_map$arm_label) +
+    labs(x = NULL, y = y_lab) +
+    theme_classic(base_size = 14) +
+    theme(
+      axis.title.y = element_text(size = 18),
+      axis.text.y  = element_text(size = 18),
+      axis.text.x  = element_text(size = 10, angle = 0, hjust = 0.5),
+      axis.line    = element_blank(),
+      axis.ticks   = element_blank()
+    )
+  if (!is.null(facet)) {
+    p <- p + facet_wrap(as.formula(paste("~", facet)))
+  }
+  p
+}
+
+# ─── 11) Example plots ──────────────────────────────────────────────────
+# Overall any‐recall
+plot_ci(ci_tables$any, "% recalling any part of their last ad")
+
+# Gender‐split any‐recall
+plot_ci(gender_ci_tables$any, "% recalling any part of their last ad", facet = "gender")
+
+# Gender‐rebalanced brand recall
+plot_ci(rebalanced_ci_tables$brand, "% gender rebalanced brand recall")
+
+# ─── 11) Prepare data for regressions ───────────────────────────────────
+reg_data <- df %>%
+  mutate(
+    response = case_when(
+      treatment == 0 ~ ad_5m,
+      treatment == 1 ~ ad_10m,
+      treatment == 2 ~ `ad_5m+5m`,
+      treatment == 3 ~ ad_5m_yt,
+      TRUE           ~ ad_10m_yt
+    ),
+    is_brand = as.integer(response == "The brand"),
+    treatment = factor(
+      treatment,
+      levels = ad_map$treatment,
+      labels = ad_map$arm_label
+    ),
+    gender = factor(gender)
+  )
+
+# ─── 12) Helper to run robust‐SE regression with a given ref level ────
+run_robust <- function(data, ref) {
+  data2 <- data %>% mutate(treatment = relevel(treatment, ref = ref))
+  fit   <- lm(is_brand ~ treatment, data = data2)
+  coeftest(fit, vcov = vcovHC(fit, type = "HC1"))
+}
+
+# ─── 13) Print regression tables ────────────────────────────────────────
+for (ref in ad_map$arm_label) {
+  cat("\n===== Reference category:", ref, "=====\n")
+  for (grp in c("All", "Male", "Female")) {
+    sub   <- if (grp == "All") reg_data else filter(reg_data, gender == grp)
+    cat("\n---", grp, "(N =", nrow(sub), ")---\n")
+    print(run_robust(sub, ref))
+  }
+}
+
+
+rm(base_long, ci_tables, rebalanced_ci_tables, consent_counts, raw, gender_ci_tables, recall_types, reg_data, sub, make_ci, make_gender_ci, make_rebalanced_ci, plot_ci, run_robust)
+
+##### NOW: With verification#######
+
+
+
+# 1) Mask of rows with a real timestamp
+mask <- !is.na(df$time_stamps) & trimws(df$time_stamps) != ""
+
+# 2) % valid vs. invalid (of the post‑consent df)
+count_non_missing  <- sum(mask)
+valid_percentage   <- count_non_missing * 100 / nrow(df)
+invalid_percentage <- 100 - valid_percentage
+
+cat(sprintf(
+  "Only %.2f%% had corresponding unique‑ID video files\n",
+  valid_percentage
+))
+cat(sprintf(
+  "%.2f%% failed to match their unique IDs to video attachments!\n\n",
+  invalid_percentage
+))
+
+# 3) Subset to only the valid timestamp rows
+df_valid <- df[mask, ]
+
+# 4) Of those, keep only non‑NA matches
+df_with_response_match <- df_valid[!is.na(df_valid$match), ]
+
+# 5) Response rate among valid timestamp rows
+response_rate <- nrow(df_with_response_match) / nrow(df_valid)
+
+cat(
+  nrow(df_with_response_match),
+  "responses regarding brand/product/brand and product\n"
+)
+cat(sprintf(
+  "%.2f%% of unique‑ID identified videos had a response\n",
+  response_rate * 100
+))
+
+
+# ─── 14) Match‐distribution analysis ────────────────────────────────────
+match_dist <- df %>%
+  # 1) Keep only valid timestamps and non‐NA matches
+  filter(!is.na(time_stamps) & trimws(time_stamps) != "") %>%
+  filter(!is.na(match)) %>%
+  # 2) Count & compute share/percentage
+  count(match) %>%
+  mutate(
+    proportion = n / sum(n),
+    percentage = proportion * 100,
+    label = factor(
+      case_when(
+        match == 0 ~ "Incorrect",
+        match == 1 ~ "Correct ad but not last",
+        match == 2 ~ "Correct last ad"
+      ),
+      levels = c(
+        "Incorrect",
+        "Correct ad but not last",
+        "Correct last ad"
+      )
+    )
+  ) %>%
+  # 3) 95% CI on the percentage
+  mutate(
+    ci_low  = pmax((proportion - 1.96 * sqrt(proportion * (1 - proportion) / sum(n))) * 100, 0),
+    ci_high = pmin((proportion + 1.96 * sqrt(proportion * (1 - proportion) / sum(n))) * 100, 100)
+  )
+
+# 4) Plot
+ggplot(match_dist, aes(x = label, y = percentage, fill = label)) +
+  geom_col(show.legend = FALSE) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", percentage),
+                y     = ci_high + 1.5),       # 1.5 above the CI
+            size = 5) +
+  scale_fill_manual(values = c(
+    "Incorrect"                 = "red",    # wrong
+    "Correct ad but not last"   = "orange", # correct but not last
+    "Correct last ad"           = "green"   # correct
+  )) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    x     = "",
+    y     = "Percentage (%)",
+    title = "Distribution of people being correct (%)"
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    axis.title.y = element_text(size = 18),
+    axis.text   = element_text(size = 12),
+    axis.line   = element_blank(),
+    axis.ticks  = element_blank(), 
+    plot.title = element_text(hjust = 0.5)
+  )+
+  geom_hline(yintercept = 0, linetype = "dashed")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Libraries & Helpers ----------------------------------------------------------
+library(tidyverse)
+library(stringr)   # for str_wrap()
+library(lubridate)
+
+# Compute percent + 95% CI of a binary condition by group
+compute_rate_ci <- function(df, group_vars, success_expr) {
+  success_expr <- enquo(success_expr)
+  df %>%
+    group_by(across(all_of(group_vars))) %>%
+    summarise(
+      successes = sum(!!success_expr, na.rm = TRUE),
+      total     = n(),
+      prop      = successes / total,
+      pct       = prop * 100,
+      se        = sqrt(prop * (1 - prop) / total) * 100,
+      ci_low    = pmax(pct - 1.96 * se, 0),
+      ci_high   = pmin(pct + 1.96 * se, 100),
+      .groups   = "drop"
+    )
+}
+
+base_theme <- theme_classic(base_size = 14) +
+  theme(
+    plot.title   = element_text(hjust = 0.5),
+    axis.title.y = element_text(size = 18),
+    axis.text.y  = element_text(size = 18),
+    axis.text.x  = element_text(size = 12),
+    axis.line    = element_blank(),
+    axis.ticks   = element_blank()
+  )
+
+# ─────────────────────────────────────────────────────────────────────────────
+# B) Recall Rate (>0) vs. Average Ad Time (no legend) -------------------------
+df_time <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match),
+         !is.na(`average_time_per_ad (sec)`)) %>%
+  rename(avg_time = `average_time_per_ad (sec)`) %>%
+  mutate(
+    time_bin = cut(
+      avg_time,
+      breaks = quantile(avg_time, probs = seq(0, 1, 0.2), na.rm = TRUE),
+      include.lowest = TRUE
+    )
+  )
+
+recall_ci <- compute_rate_ci(df_time, "time_bin", match > 0)
+
+ggplot(recall_ci, aes(x = time_bin, y = pct)) +
+  geom_col(fill = "#4A6FA5") +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 3), size = 5) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_x_discrete(labels = ~ str_wrap(.x, 15)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    x     = "Average Time per Ad (sec) Quantile Bins",
+    y     = "Correct Recall Rate (%)",
+    title = "Recall Rate (>0 Match) vs. Average Ad Time with 95% CI"
+  ) +
+  base_theme +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# C) Last‑Ad Identification vs. Average Ad Time (no legend) -------------------
+lastad_ci <- compute_rate_ci(df_time, "time_bin", match == 2)
+
+ggplot(lastad_ci, aes(x = time_bin, y = pct)) +
+  geom_col(fill = "green") +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 1.5), size = 5) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_x_discrete(labels = ~ str_wrap(.x, 15)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    x     = "Average Time per Ad (sec) Quantile Bins",
+    y     = "Last Ad Identification Rate (%)",
+    title = "Rate of Last Ad Identification vs. Average Ad Time with 95% CI"
+  ) +
+  base_theme +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# D) Recall Rates vs. Total Ad Load (with legend) -----------------------------
+df_load <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match),
+         !is.na(total_ad_load)) %>%
+  mutate(
+    load_bin = cut(
+      total_ad_load,
+      breaks = quantile(total_ad_load, probs = seq(0, 1, 0.2), na.rm = TRUE),
+      include.lowest = TRUE
+    )
+  )
+
+ci_any_load  <- compute_rate_ci(df_load,  "load_bin", match > 0) %>% mutate(type = "Correct Recall (>0)")
+ci_last_load <- compute_rate_ci(df_load,  "load_bin", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+load_ci      <- bind_rows(ci_any_load, ci_last_load)
+
+ggplot(load_ci, aes(x = load_bin, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 1.5),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_x_discrete(labels = ~ str_wrap(.x, 15)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    x     = "Total Ad Load (quantile bins)",
+    y     = "Percentage (%)",
+    title = "Recall Rates vs. Total Ad Load with 95% CI"
+  ) +
+  base_theme +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# E) Recall by Treatment Arm (with legend) ------------------------------------
+df_treat <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match)) %>%
+  mutate(
+    treatment = as.integer(treatment),
+    treatment = factor(treatment,
+                       levels = ad_map$treatment,
+                       labels = ad_map$arm_label)
+  )
+
+ci_any_treat  <- compute_rate_ci(df_treat, "treatment", match > 0)  %>% mutate(type = "Correct Recall (>0)")
+ci_last_treat <- compute_rate_ci(df_treat, "treatment", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+treat_ci      <- bind_rows(ci_any_treat, ci_last_treat)
+
+ggplot(treat_ci, aes(x = treatment, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_x_discrete(labels = ~ str_wrap(.x, 12)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    x     = "Treatment Arm",
+    y     = "Percentage (%)",
+    title = "Recall Rates by Treatment Arm with 95% CI"
+  ) +
+  base_theme
+
+# ─────────────────────────────────────────────────────────────────────────────
+# F) Recall by Gender (Binary, with legend) -----------------------------------
+gender_col <- names(df)[grepl("gender", tolower(names(df)))][1]
+df_gender <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match),
+         .data[[gender_col]] != "Non-binary / third gender") %>%
+  rename(gender = !!sym(gender_col))
+
+ci_any_gender  <- compute_rate_ci(df_gender, "gender", match > 0)  %>% mutate(type = "Correct Recall (>0)")
+ci_last_gender <- compute_rate_ci(df_gender, "gender", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+gender_ci       <- bind_rows(ci_any_gender, ci_last_gender)
+
+ggplot(gender_ci, aes(x = gender, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    x     = "",
+    y     = "Percentage (%)",
+    title = "Recall Rates by Gender with 95% CI"
+  ) +
+  base_theme
+
+# ─────────────────────────────────────────────────────────────────────────────
+# G) Recall vs. Distinct Brand Count (with legend) ----------------------------
+df_brand <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match)) %>%
+  mutate(
+    brand_list = str_split(str_remove_all(brands, "^\\[|\\]$"), ",\\s*") %>%
+      map(~ str_remove_all(.x, "^['\"]|['\"]$")),
+    n_brands   = map_int(brand_list, length),
+    brand_bin  = cut(n_brands,
+                     breaks = quantile(n_brands, probs = seq(0, 1, 0.2), na.rm = TRUE),
+                     include.lowest = TRUE)
+  )
+
+ci_any_brand  <- compute_rate_ci(df_brand, "brand_bin", match > 0)  %>% mutate(type = "Correct Recall (>0)")
+ci_last_brand <- compute_rate_ci(df_brand, "brand_bin", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+brand_ci      <- bind_rows(ci_any_brand, ci_last_brand)
+
+ggplot(brand_ci, aes(x = brand_bin, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 1.5),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_x_discrete(labels = ~ str_wrap(.x, 15)) +
+  labs(
+    x     = "Distinct Brand Count (quantile bins)",
+    y     = "Percentage (%)",
+    title = "Recall Rates vs. Distinct Brand Count with 95% CI"
+  ) +
+  base_theme
+
+# ─────────────────────────────────────────────────────────────────────────────
+# H) Recall vs. Time of Day (with legend) -------------------------------------
+df_tod <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match)) %>%
+  mutate(
+    StartDate   = suppressWarnings(mdy_hm(StartDate, tz = "America/Denver")),
+    hour        = hour(StartDate),
+    time_of_day = case_when(
+      hour >= 12 & hour < 18 ~ "Afternoon (12–6pm)",
+      hour >= 18 & hour < 24 ~ "Evening (6pm–12am)",
+      hour >= 24 & hour < 12 ~ "Night (12am–noon)"
+    ) %>%
+      factor(levels = c("Afternoon (12–6pm)",
+                        "Evening (6pm–12am)",
+                        "Night (12am–noon)"))
+  )
+
+ci_any_tod  <- compute_rate_ci(df_tod, "time_of_day", match > 0)  %>% mutate(type = "Correct Recall (>0)")
+ci_last_tod <- compute_rate_ci(df_tod, "time_of_day", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+tod_ci      <- bind_rows(ci_any_tod, ci_last_tod)
+
+ggplot(tod_ci, aes(x = time_of_day, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 1.5),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    x     = "Time of Day",
+    y     = "Percentage (%)",
+    title = "Recall Rates vs. Time of Day with 95% CI"
+  ) +
+  base_theme
+
+# ─────────────────────────────────────────────────────────────────────────────
+# H′) Recall vs. Time of Day (excl. Night) -----------------------------------
+
+df_tod2 <- df %>%
+  filter(!is.na(time_stamps), trimws(time_stamps) != "", !is.na(match)) %>%
+  mutate(
+    StartDate   = suppressWarnings(mdy_hm(StartDate, tz = "America/Denver")),
+    hour        = hour(StartDate),
+    time_of_day = case_when(
+      hour >= 12 & hour < 18 ~ "Afternoon (12–6pm)",
+      hour >= 18            ~ "Evening (6pm–12am)",
+      TRUE                  ~ NA_character_
+    ) %>%
+      factor(levels = c("Afternoon (12–6pm)", "Evening (6pm–12am)"))
+  ) %>%
+  filter(!is.na(time_of_day))    # drop Night
+
+ci_any_tod2  <- compute_rate_ci(df_tod2, "time_of_day", match > 0)  %>% mutate(type = "Correct Recall (>0)")
+ci_last_tod2 <- compute_rate_ci(df_tod2, "time_of_day", match == 2) %>% mutate(type = "Last Ad Recall (=2)")
+tod_ci2      <- bind_rows(ci_any_tod2, ci_last_tod2)
+
+ggplot(tod_ci2, aes(x = time_of_day, y = pct, fill = type)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                position = position_dodge(0.8),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2.5),
+            position = position_dodge(0.8), size = 5) +
+  scale_fill_manual(
+    name   = "Recall Type",
+    values = c("Correct Recall (>0)" = "#AED581", "Last Ad Recall (=2)" = "#4A6FA5")
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    x     = "Time of Day",
+    y     = "Percentage (%)",
+    title = "Recall Rates by Treatment Arm\n(Afternoon vs. Evening Only)"
+  ) +
+  base_theme
+
+
+
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# Claimed vs Verified Recall by Treatment Arm
+# — only participants with valid timestamps, unconditional, participant‐level
+# ─────────────────────────────────────────────────────────────────────────────
+rm(list=ls())
+# 1) Libraries
+library(tidyverse)
+library(lubridate)
+library(tidyr)
+
+# 2) Load & basic filters
+df_raw <- read_csv(
+  "/Users/kyungphillee/Library/CloudStorage/Dropbox/attention/merged_dataset.csv",
+  show_col_types = FALSE
+) %>%
+  slice(-1:-2) %>%                           # drop metadata rows
+  filter(mobile_phone != "No",
+         tiktok_user   != "No") %>%          # only mobile & TikTok/YouTube users
+  rename_with(str_trim)
+
+# 3) Consent filter
+no_str <- "No, I would not like to take part in this study."
+df <- df_raw %>%
+  mutate(dropped = case_when(
+    treatment == 0 & optional_consent_5     == no_str ~ TRUE,
+    treatment == 1 & optional_consent_10    == no_str ~ TRUE,
+    treatment == 2 & `optional_consent_5+5` == no_str ~ TRUE,
+    treatment == 3 & optional_consent_5y    == no_str ~ TRUE,
+    treatment == 4 & optional_consent_10y   == no_str ~ TRUE,
+    TRUE                                                ~ FALSE
+  )) %>%
+  filter(!dropped) %>%
+  select(-dropped) %>%
+  mutate(treatment = as.integer(treatment))
+
+# 4) Subset to only those with a real timestamp
+df <- df %>%
+  filter(
+    !is.na(time_stamps),
+    trimws(time_stamps) != ""
+  )
+
+# 5) Map treatments → arm labels
+ad_map <- tribble(
+  ~treatment, ~ad_var,       ~arm_label,
+  0,          "ad_5m",       "5m TikTok",
+  1,          "ad_10m",      "10m TikTok",
+  2,          "ad_5m+5m",    "5m TikTok + 5m YouTube",
+  3,          "ad_5m_yt",    "5m YouTube",
+  4,          "ad_10m_yt",   "10m YouTube"
+)
+
+# 6) Pivot to long & join labels
+base_long <- df %>%
+  pivot_longer(
+    cols      = ad_map$ad_var,
+    names_to  = "ad_var",
+    values_to = "response"
+  ) %>%
+  inner_join(ad_map, by = c("treatment", "ad_var"))
+
+# 7) Replace missing match → 0 and flag verification
+base_long <- base_long %>%
+  mutate(
+    match   = replace_na(match, 0),
+    got_any = match > 0,
+    got_last= match == 2
+  )
+
+# 8) Collapse to one row per participant×arm
+recall_any <- c("The brand", "The product", "The brand and product")
+
+person_flags <- base_long %>%
+  transmute(
+    ResponseId,    # your unique respondent ID
+    arm_label,
+    claimed_any = response %in% recall_any,
+    got_any,
+    got_last
+  ) %>%
+  distinct()
+
+# 9) CI helper (symmetric ±1.96 SE)
+compute_rate_ci <- function(df, group_var, success_cond) {
+  success_cond <- enquo(success_cond)
+  df %>%
+    group_by(across(all_of(group_var))) %>%
+    summarise(
+      successes = sum(!!success_cond, na.rm = TRUE),
+      total     = n(),
+      prop      = successes/total,
+      pct       = prop*100,
+      se        = sqrt(prop*(1-prop)/total)*100,
+      ci_low    = pct - 1.96*se,
+      ci_high   = pct + 1.96*se,
+      .groups   = "drop"
+    )
+}
+
+# 10) Compute CIs for claimed vs verified (>0)
+ci_claim <- compute_rate_ci(person_flags, "arm_label", claimed_any) %>% mutate(type="Claimed recall")
+ci_any   <- compute_rate_ci(person_flags, "arm_label", got_any)     %>% mutate(type="Verified >0")
+ci_last  <- compute_rate_ci(person_flags, "arm_label", got_last)    %>% mutate(type="Verified =2")
+
+ci_combined <- bind_rows(ci_claim, ci_any, ci_last)
+
+# 11) Enforce arm & legend order
+arm_order <- ad_map$arm_label
+ci_combined <- ci_combined %>%
+  mutate(
+    arm_label = factor(arm_label, levels = arm_order),
+    type      = factor(type,      levels = c("Claimed recall","Verified >0","Verified =2"))
+  )
+
+# 12) Plot
+fill_cols <- c(
+  "Claimed recall" = "#A8C3E0",
+  "Verified >0"    = "#AED581",
+  "Verified =2"    = "#4A6FA5"
+)
+
+ggplot(ci_combined, aes(x=arm_label, y=pct, fill=type)) +
+  geom_col(position=position_dodge(0.8), width=0.7) +
+  geom_errorbar(aes(ymin=ci_low, ymax=ci_high),
+                position=position_dodge(0.8),
+                width=0.2, size=0.5) +
+  geom_text(aes(label=sprintf("%.1f%%",pct), y=ci_high+1.5),
+            position=position_dodge(0.8), size=5) +
+  scale_fill_manual(values=fill_cols, name=NULL) +
+  labs(x=NULL, y="Percentage (%)", title=NULL) +
+  geom_hline(yintercept=0, linetype="dashed") +
+  theme_classic(base_size=14) +
+  theme(
+    axis.line       = element_blank(),
+    axis.ticks      = element_blank(),
+    axis.text.x     = element_text(angle=0, hjust=0.5),
+    legend.position = "bottom"
+  )
+```
+
+# Distribution of ad load and ad times across different treatment arms:
+
+```{r}
+# 1) Convert and clean
+df_clean <- df %>%
+  mutate(
+    treatment      = as.numeric(as.character(treatment)),
+    total_ad_load  = as.numeric(total_ad_load)
+  ) %>%
+  filter(!is.na(treatment), !is.na(total_ad_load)) %>%
+  mutate(
+    arm_label = factor(
+      treatment,
+      levels = c(0, 1, 2, 3, 4),
+      labels = c(
+        "tiktok_5_mins",
+        "tiktok_10_mins",
+        "tiktok_youtube_5_mins",
+        "youtube_5_mins",
+        "youtube_10_mins"
+      )
+    )
+  )
+# fill palette
+fill_colors <- c(
+  "tiktok_5_mins"         = "#A8C3E0",
+  "tiktok_10_mins"        = "#4A6FA5",
+  "tiktok_youtube_5_mins" = "#AED581",
+  "youtube_5_mins"        = "#FFCC33",
+  "youtube_10_mins"       = "maroon"
+)
+
+# ─── 2) Ad Time: Convert, clean, and label ─────────────────────────────────
+# A) Prepare data
+df_time <- df %>%
+  rename(total_ad_time_sec = `total_ad_time (sec)`) %>%
+  mutate(
+    treatment         = as.numeric(as.character(treatment)),
+    total_ad_time_sec = as.numeric(total_ad_time_sec)
+  ) %>%
+  filter(!is.na(treatment), !is.na(total_ad_time_sec)) %>%
+  mutate(
+    arm_label = factor(
+      treatment,
+      levels = 0:4,
+      labels = names(fill_colors)
+    )
+  )
+# Ad Load Distribution with mean labels
+ggplot(df_clean, aes(x = arm_label, y = total_ad_load, fill = arm_label)) +
+  geom_boxplot() +
+  stat_summary(
+    fun     = mean,
+    geom    = "text",
+    aes(label = round(..y.., 1)),
+    vjust   = -1.4,
+    size    = 5,
+    fontface= "bold",
+    color   = "black"
+  ) +
+  scale_fill_manual(values = fill_colors, guide = FALSE) +
+  scale_x_discrete(labels = c(
+    "5m TikTok",
+    "10m TikTok",
+    "5m TikTok+5m YouTube",
+    "5m YouTube",
+    "10m YouTube"
+  )) +
+  labs(
+    x     = NULL,
+    y     = "Total Ad Load",
+    title = "Ad Load Distribution by Treatment Arm"
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    axis.text.x  = element_text(angle = 30, hjust = 1),
+    axis.line.x  = element_line(linetype = "dashed"),
+    axis.line.y  = element_blank()
+  )
+
+# Ad Time Distribution with mean labels
+ggplot(df_time, aes(x = arm_label, y = total_ad_time_sec, fill = arm_label)) +
+  geom_boxplot() +
+  stat_summary(
+    fun     = mean,
+    geom    = "text",
+    aes(label = round(..y.., 1)),
+    vjust   = -1.4,
+    size    = 5,
+    fontface= "bold",
+    color   = "black"
+  ) +
+  scale_fill_manual(values = fill_colors, guide = FALSE) +
+  scale_x_discrete(labels = c(
+    "5m TikTok",
+    "10m TikTok",
+    "5m TikTok+5m YouTube",
+    "5m YouTube",
+    "10m YouTube"
+  )) +
+  labs(
+    x     = NULL,
+    y     = "Total Ad Time (sec)",
+    title = "Ad Time Distribution by Treatment Arm"
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    axis.text.x  = element_text(angle = 30, hjust = 1),
+    axis.line.x  = element_line(linetype = "dashed"),
+    axis.line.y  = element_blank()
+  )
+
+```
+
+# Analyzing different shares of individuals that bought anything on TikTok from an ad:
+
+```{r}
+# ─── setup ────────────────────────────────────────────────────────────────────
+library(tidyverse)
+library(stringr)
+library(ggplot2)
+
+# ─── 1) load & initial filter ────────────────────────────────────────────────
+raw <- read_csv(
+  "/Users/kyungphillee/Library/CloudStorage/Dropbox/attention/merged_dataset.csv",
+  show_col_types = FALSE
+) %>%
+  slice(-1:-2) %>%
+  filter(
+    mobile_phone != "No",
+    tiktok_user   != "No"
+  ) %>%
+  rename_with(str_trim)
+
+# ─── 2) consent filtering ─────────────────────────────────────────────────────
+no_str <- "No, I would not like to take part in this study."
+df <- raw %>%
+  mutate(
+    dropped = case_when(
+      treatment == 0 & optional_consent_5     == no_str ~ TRUE,
+      treatment == 1 & optional_consent_10    == no_str ~ TRUE,
+      treatment == 2 & `optional_consent_5+5` == no_str ~ TRUE,
+      treatment == 3 & optional_consent_5y    == no_str ~ TRUE,
+      treatment == 4 & optional_consent_10y   == no_str ~ TRUE,
+      TRUE                                             ~ FALSE
+    )
+  ) %>%
+  filter(!dropped) %>%
+  select(-dropped) %>%
+  mutate(treatment = as.numeric(treatment))
+
+# ─── mapping ────────────────────────────────────────────────────────────────
+mapping <- tibble(
+  treatment = 0:4,
+  buy_col   = c(
+    "5m_tiktok_buy",
+    "10m_tiktok_buy",
+    "5m5m_tiktok_buy",
+    "5m_youtube_buy",
+    "10m_youtube_buy"
+  ),
+  arm_label = c(
+    "5m TikTok",
+    "10m TikTok",
+    "5m TikTok + 5m YouTube",
+    "5m YouTube",
+    "10m YouTube"
+  )
+)
+# after your mapping tibble…
+# ─── 3b) join ONLY arm_label, not buy_col ─────────────────────────────────
+df2 <- df %>%
+  left_join(
+    mapping %>% select(treatment, arm_label),
+    by = "treatment"
+  )
+
+# ─── 4) pivot to long ──────────────────────────────────────────────────────
+df_long <- df2 %>%
+  pivot_longer(
+    cols      = all_of(mapping$buy_col),
+    names_to  = "buy_col",
+    values_to = "response"
+  ) %>%
+  filter(response %in% c("Yes", "No"))
+
+
+# ─── 6) gender summary ─────────────────────────────────────────────────────
+gender_summary <- df_long %>%
+  filter(gender %in% c("Female","Male")) %>%
+  count(gender, response) %>%
+  pivot_wider(names_from = response, values_from = n, values_fill = 0) %>%
+  mutate(prop_yes = Yes/(Yes+No))
+
+# ─── 7) bar plots ─────────────────────────────────────────────────────────
+# ─── palettes & theme ───────────────────────────────────────────────────────
+fill_colors_gender <- c(
+  "Female" = "#AED581",
+  "Male"   = "#4A6FA5"
+)
+# overall Yes/No fill
+fill_colors_overall <- c(
+  "Yes" = "#4A6FA5",
+  "No"  = "#A8C3E0"
+)
+base_theme <- theme_classic(base_size = 14) +
+  theme(
+    plot.title   = element_text(hjust = 0.5, size = 16),
+    axis.title.y = element_text(size = 14),
+    axis.text.x  = element_text(size = 12, angle = 35, hjust = 1),
+    axis.line    = element_blank(),
+    axis.ticks   = element_blank()
+  )
+
+
+
+# ─── 3) Gender CI ───────────────────────────────────────────────────────────
+gender_ci <- gender_summary %>%
+  rename(yes_count = Yes, no_count = No) %>%
+  mutate(
+    total   = yes_count + no_count,
+    prop    = yes_count / total,
+    pct     = prop * 100,
+    se_pct  = sqrt(prop * (1 - prop) / total) * 100,
+    ci_low  = pct - 1.96 * se_pct,
+    ci_high = pct + 1.96 * se_pct
+  )
+
+ggplot(gender_ci, aes(gender, pct, fill = gender)) +
+  geom_col(show.legend = FALSE) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+            size = 5) +
+  scale_fill_manual(values = fill_colors_gender) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(x = "Gender", y = "Percent Yes",
+       title = "Buy Response by Gender (95% CI)") +
+  base_theme
+
+# ─── Overall Yes/No with 95% CI ────────────────────────────────────────────
+
+# 1) pivot to long form if needed
+df_long <- df %>%
+  pivot_longer(
+    cols      = all_of(mapping$buy_col),
+    names_to  = "buy_col",
+    values_to = "response"
+  ) %>%
+  filter(response %in% c("Yes", "No"))
+
+# 2) compute proportions and CI
+overall_ci <- df_long %>%
+  count(response) %>%
+  mutate(
+    total    = sum(n),
+    prop     = n / total,
+    pct      = prop * 100,
+    se_pct   = sqrt(prop * (1 - prop) / total) * 100,
+    ci_low   = pct - 1.96 * se_pct,
+    ci_high  = pct + 1.96 * se_pct,
+    response = factor(response, levels = c("Yes", "No"))
+  )
+
+# 3) plot with error bars and labels on top
+ggplot(overall_ci, aes(x = response, y = pct, fill = response)) +
+  geom_col(show.legend = FALSE) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+            size = 5) +
+  scale_fill_manual(values = fill_colors_overall) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    x     = NULL,
+    y     = "Percent of all responses",
+    title = "Overall Buy Responses (Yes vs No) with 95% CI"
+  ) +
+  base_theme
+
+# ─── 1) Prep quartile breaks & labels ───────────────────────────────────────
+ages    <- as.numeric(df$age)
+q_breaks <- quantile(ages, probs = seq(0,1,0.25), na.rm = TRUE)
+labels_q <- c(
+  paste0(floor(q_breaks[1]), "–", floor(q_breaks[2])),
+  paste0(floor(q_breaks[2]) + 1, "–", floor(q_breaks[3])),
+  paste0(floor(q_breaks[3]) + 1, "–", floor(q_breaks[4])),
+  paste0(floor(q_breaks[4]) + 1, "–", floor(q_breaks[5]))
+)
+
+# ─── 2) Summarise with 95% CI ───────────────────────────────────────────────
+df_ageQ2 <- df %>%
+  mutate(
+    age       = as.numeric(age),
+    age_group = cut(
+      age,
+      breaks         = q_breaks,
+      include.lowest = TRUE,
+      labels         = labels_q
+    )
+  ) %>%
+  pivot_longer(
+    cols      = all_of(mapping$buy_col),
+    names_to  = "buy_col",
+    values_to = "response"
+  ) %>%
+  filter(response %in% c("Yes", "No")) %>%
+  count(age_group, response) %>%
+  group_by(age_group) %>%
+  summarise(
+    yes_count = sum(n[response == "Yes"]),
+    no_count  = sum(n[response == "No"]),
+    total     = yes_count + no_count,
+    prop      = yes_count / total,
+    pct       = prop * 100,
+    se_pct    = sqrt(prop * (1 - prop) / total) * 100,
+    ci_low    = pct - 1.96 * se_pct,
+    ci_high   = pct + 1.96 * se_pct,
+    .groups   = "drop"
+  )
+
+# ─── 3) Plot with CI bars & labels on top ──────────────────────────────────
+ggplot(df_ageQ2, aes(x = age_group, y = pct, fill = age_group)) +
+  geom_col(show.legend = FALSE) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high),
+                width = 0.2, size = 0.5) +
+  geom_text(aes(label = sprintf("%.1f%%", pct), y = ci_high + 2),
+            size = 5) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    x     = "Age group (quartiles)",
+    y     = "Percent Yes",
+    title = "Buy Response by Age Quartiles (with 95% CI)"
+  ) +
+  base_theme
+
+```

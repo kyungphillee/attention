@@ -1,0 +1,432 @@
+---
+title: "2by3 pilot survey analysis"
+output:
+  html_document: default
+  pdf_document: default
+date: "2025-07-17"
+---
+
+```{r, echo=FALSE}
+# load libraries
+library(readr)
+library(dplyr)
+library(stringr)
+library(tidyr)
+library(ggplot2)
+
+# read data and clean column names
+df <- read_csv("/Users/kyungphillee/Downloads/attention-2x3-first-pilot_July 17, 2025_15.05.csv") %>%
+  rename_with(~ str_trim(.x))
+
+# show columns and first rows
+print(head(df))
+```
+
+```{r, echo=FALSE}
+# helper to summarize one arm
+summarise_recall <- function(data, cols) {
+  total <- nrow(data)
+  
+  data %>%
+    select(all_of(cols)) %>%
+    pivot_longer(everything(), names_to = "Item", values_to = "Value") %>%
+    mutate(Value = str_to_lower(str_trim(as.character(Value)))) %>%
+    group_by(Item) %>%
+    summarise(
+      Nothing    = sum(Value == "nothing at all", na.rm = TRUE),
+      Missing    = sum(is.na(Value) | Value == "", na.rm = TRUE),
+      Something  = total - Nothing - Missing,
+      RecallRate = round(Something / (Something + Nothing) * 100, 2)
+    ) %>%
+    ungroup()
+}
+
+# 5‑min arm (treatment 0)
+t0_summary <- df %>%
+  filter(treatment == 0) %>%
+  summarise_recall(c("first_5m", "ad_5m", "last_5m"))
+
+print(t0_summary)
+
+# plot stacked bar for 5‑min arm
+t0_plot_data <- t0_summary %>%
+  select(Item, Something, Nothing) %>%
+  pivot_longer(-Item, names_to = "Response", values_to = "Count")
+
+ggplot(t0_plot_data, aes(x = Item, y = Count, fill = Response)) +
+  geom_col() +
+  labs(
+    title = '5‑Minute Arm: "Nothing at all" vs "Something"',
+    x = "Recall Item", y = "Count"
+  ) +
+  theme_minimal()
+
+# 10‑min arm (treatment 1)
+t1_summary <- df %>%
+  filter(treatment == 1) %>%
+  summarise_recall(c("first_10m", "ad_10m", "last_10m"))
+
+print(t1_summary)
+
+# plot stacked bar for 10‑min arm
+t1_plot_data <- t1_summary %>%
+  select(Item, Something, Nothing) %>%
+  pivot_longer(-Item, names_to = "Response", values_to = "Count")
+
+ggplot(t1_plot_data, aes(x = Item, y = Count, fill = Response)) +
+  geom_col() +
+  labs(
+    title = '10‑Minute Arm: "Nothing at all" vs "Something"',
+    x = "Recall Item", y = "Count"
+  ) +
+  theme_minimal()
+```
+
+```{r, echo= FALSE}
+# assume df is already in your session
+
+# clean strings
+df <- df %>%
+  mutate(
+    treatment = str_trim(as.character(treatment)),
+    across(
+      c(first_5m, ad_5m, last_5m, first_10m, ad_10m, last_10m),
+      ~ str_to_lower(str_trim(as.character(.)))
+    )
+  )
+
+# helper to get summary for one arm
+summarise_arm <- function(data, items) {
+  total <- nrow(data)
+  tibble(Item = items) %>%
+    rowwise() %>%
+    mutate(
+      Nothing    = sum(data[[Item]] == "nothing at all", na.rm = TRUE),
+      Missing    = sum(is.na(data[[Item]]) | data[[Item]] == "", na.rm = TRUE),
+      Something  = total - Nothing - Missing,
+      RecallRate = sprintf("%.2f%%", Something / (Something + Nothing) * 100)
+    ) %>%
+    ungroup() %>%
+    select(-Missing)
+}
+
+# get summaries
+t0 <- df %>% filter(treatment == "0") %>%
+  summarise_arm(c("first_5m", "ad_5m", "last_5m"))
+
+t1 <- df %>% filter(treatment == "1") %>%
+  summarise_arm(c("first_10m", "ad_10m", "last_10m"))
+
+# build the three dataframes
+df_first <- bind_rows(
+  t0 %>% filter(Item == "first_5m"),
+  t1 %>% filter(Item == "first_10m")
+)
+
+df_lastad <- bind_rows(
+  t0 %>% filter(Item == "ad_5m"),
+  t1 %>% filter(Item == "ad_10m")
+)
+
+df_prelast <- bind_rows(
+  t0 %>% filter(Item == "last_5m"),
+  t1 %>% filter(Item == "last_10m")
+)
+
+# tag each with a panel name
+combined <- bind_rows(
+  df_first   %>% mutate(Panel = "First Video Recall"),
+  df_lastad  %>% mutate(Panel = "Last Ad Recall"),
+  df_prelast %>% mutate(Panel = "Video Before Last Ad Recall")
+)
+
+# long format and plot with facets
+combined %>%
+  pivot_longer(c(Nothing, Something),
+               names_to  = "Response",
+               values_to = "Count") %>%
+  ggplot(aes(x = Item, y = Count, fill = Response)) +
+    geom_col() +
+    facet_wrap(~Panel, nrow = 1, scales = "free_x") +
+    labs(x = NULL, y = "Count") +
+    theme_minimal() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      strip.text   = element_text(face = "bold")
+    )
+```
+
+```{r, echo=FALSE}
+# 1) clean
+df <- df %>%
+  mutate(
+    treatment = str_trim(as.character(treatment)),
+    across(
+      c(first_5m, ad_5m, last_5m, first_10m, ad_10m, last_10m),
+      ~ str_to_lower(str_trim(as.character(.)))
+    )
+  )
+
+# 2) helper to summarise one arm
+summarise_arm <- function(data, items) {
+  total <- nrow(data)
+  tibble(Item = items) %>%
+    rowwise() %>%
+    mutate(
+      Nothing   = sum(data[[Item]] == "nothing at all", na.rm = TRUE),
+      Something = total - Nothing - sum(is.na(data[[Item]]) | data[[Item]] == "", na.rm = TRUE)
+    ) %>%
+    ungroup()
+}
+
+# 3) get t0 and t1 summaries
+t0 <- df %>% filter(treatment == "0") %>% summarise_arm(c("first_5m","ad_5m","last_5m"))
+t1 <- df %>% filter(treatment == "1") %>% summarise_arm(c("first_10m","ad_10m","last_10m"))
+
+# 4) build the three data frames with percent
+df_first <- bind_rows(
+  t0 %>% filter(Item=="first_5m"),
+  t1 %>% filter(Item=="first_10m")
+) %>% mutate(Percent = Something / (Something + Nothing) * 100)
+
+df_lastad <- bind_rows(
+  t0 %>% filter(Item=="ad_5m"),
+  t1 %>% filter(Item=="ad_10m")
+) %>% mutate(Percent = Something / (Something + Nothing) * 100)
+
+df_prelast <- bind_rows(
+  t0 %>% filter(Item=="last_5m"),
+  t1 %>% filter(Item=="last_10m")
+) %>% mutate(Percent = Something / (Something + Nothing) * 100)
+
+# 5) a small helper for percent labels
+pct <- function(x) paste0(round(x,1), "%")
+
+# 6) plot each one
+
+# First Video Recall
+ggplot(df_first, aes(x = Item, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = pct) +
+  labs(title = "First Video Recall", x = NULL, y = "Percent Something") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Last Ad Recall
+ggplot(df_lastad, aes(x = Item, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = pct) +
+  labs(title = "Last Ad Recall", x = NULL, y = "Percent Something") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Video Before Last Ad Recall
+ggplot(df_prelast, aes(x = Item, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = pct) +
+  labs(title = "Video Before Last Ad Recall", x = NULL, y = "Percent Something") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r, echo=FALSE}
+library(dplyr)
+library(stringr)
+library(tidyr)
+library(ggplot2)
+
+# trim and lowercase
+df <- df %>%
+  mutate(
+    treatment = str_trim(as.character(treatment)),
+    ad_5m     = str_to_lower(str_trim(as.character(ad_5m))),
+    ad_10m    = str_to_lower(str_trim(as.character(ad_10m)))
+  )
+
+# set categories
+categories <- c("the brand", "the product", "the brand and product")
+
+# helper to add percent
+add_pct <- function(df_counts) {
+  df_counts %>%
+    mutate(Percent = Count / sum(Count) * 100)
+}
+
+# 5‑minute arm, drop NAs
+counts_5m <- df %>%
+  filter(treatment == "0", !is.na(ad_5m)) %>%
+  count(ad_5m) %>%
+  complete(ad_5m = categories, fill = list(n = 0)) %>%
+  rename(Category = ad_5m, Count = n) %>%
+  add_pct()
+
+print(counts_5m)
+
+ggplot(counts_5m, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "5‑Minute Arm: Last Ad Recall (ad_5m)",
+    x = "Recall Category", y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# 10‑minute arm, drop NAs
+counts_10m <- df %>%
+  filter(treatment == "1", !is.na(ad_10m)) %>%
+  count(ad_10m) %>%
+  complete(ad_10m = categories, fill = list(n = 0)) %>%
+  rename(Category = ad_10m, Count = n) %>%
+  add_pct()
+
+print(counts_10m)
+
+ggplot(counts_10m, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "10‑Minute Arm: Last Ad Recall (ad_10m)",
+    x = "Recall Category", y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+
+```{r, echo=FALSE}
+# helper to add percent
+add_pct <- function(df_counts) {
+  df_counts %>%
+    mutate(Percent = Count / sum(Count) * 100)
+}
+
+# clean and lowercase
+df <- df %>%
+  mutate(
+    treatment = str_trim(as.character(treatment)),
+    first_5m  = str_to_lower(str_trim(as.character(first_5m))),
+    first_10m = str_to_lower(str_trim(as.character(first_10m)))
+  )
+
+# recall categories
+categories <- c(
+  "the topic/content",
+  "the creator",
+  "both the creator and the topic/content"
+)
+
+# 5‑Minute Arm: drop NAs, count, pct
+counts_5m <- df %>%
+  filter(treatment == "0", !is.na(first_5m)) %>%
+  count(first_5m) %>%
+  complete(first_5m = categories, fill = list(n = 0)) %>%
+  rename(Category = first_5m, Count = n) %>%
+  add_pct()
+
+print("5‑Minute Arm: First Video Recall (Percent)")
+print(counts_5m)
+
+ggplot(counts_5m, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "5‑Minute Arm: First Video Recall",
+    x = "Recall Category",
+    y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# 10‑Minute Arm: drop NAs, count, pct
+counts_10m <- df %>%
+  filter(treatment == "1", !is.na(first_10m)) %>%
+  count(first_10m) %>%
+  complete(first_10m = categories, fill = list(n = 0)) %>%
+  rename(Category = first_10m, Count = n) %>%
+  add_pct()
+
+print("10‑Minute Arm: First Video Recall (Percent)")
+print(counts_10m)
+
+ggplot(counts_10m, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "10‑Minute Arm: First Video Recall",
+    x = "Recall Category",
+    y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r, echo=FALSE}
+# helper to add percent column
+add_pct <- function(df) {
+  df %>%
+    mutate(Percent = Count / sum(Count) * 100)
+}
+
+# clean and lowercase
+df <- df %>%
+  mutate(
+    treatment = str_trim(as.character(treatment)),
+    last_5m   = str_to_lower(str_trim(as.character(last_5m))),
+    last_10m  = str_to_lower(str_trim(as.character(last_10m)))
+  )
+
+# recall categories
+categories <- c(
+  "the topic/content",
+  "the creator",
+  "both the creator and the topic/content"
+)
+
+# 5‑Minute Arm: video before last ad → percentages
+counts_last5 <- df %>%
+  filter(treatment == "0", !is.na(last_5m)) %>%
+  count(last_5m) %>%
+  complete(last_5m = categories, fill = list(n = 0)) %>%
+  rename(Category = last_5m, Count = n) %>%
+  add_pct()
+
+print("5‑Minute Arm: Video Before Last Ad Recall (Percent)")
+print(counts_last5)
+
+ggplot(counts_last5, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "5‑Minute Arm: Video Before Last Ad Recall",
+    x = "Recall Category",
+    y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+# 10‑Minute Arm: video before last ad → percentages
+counts_last10 <- df %>%
+  filter(treatment == "1", !is.na(last_10m)) %>%
+  count(last_10m) %>%
+  complete(last_10m = categories, fill = list(n = 0)) %>%
+  rename(Category = last_10m, Count = n) %>%
+  add_pct()
+
+print("10‑Minute Arm: Video Before Last Ad Recall (Percent)")
+print(counts_last10)
+
+ggplot(counts_last10, aes(x = Category, y = Percent)) +
+  geom_col() +
+  scale_y_continuous(labels = function(x) paste0(round(x,1), "%")) +
+  labs(
+    title = "10‑Minute Arm: Video Before Last Ad Recall",
+    x = "Recall Category",
+    y = "Percent"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+```

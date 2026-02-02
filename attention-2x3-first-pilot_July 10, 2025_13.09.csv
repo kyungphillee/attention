@@ -1,0 +1,104 @@
+StartDate,EndDate,Status,IPAddress,Progress,Duration (in seconds),Finished,RecordedDate,ResponseId,RecipientLastName,RecipientFirstName,RecipientEmail,ExternalReference,LocationLatitude,LocationLongitude,DistributionChannel,UserLanguage,"consent ","mobile_phone ","sm_user ",optional_consent_5 ,"reason_why_not_5 ",instructions_5_time _First Click,instructions_5_time _Last Click,instructions_5_time _Page Submit,instructions_5_time _Click Count,ad_5m_time_First Click,ad_5m_time_Last Click,ad_5m_time_Page Submit,ad_5m_time_Click Count,ad_5m,"5m_brand ","5m_product ",5m_brand_product,open_recall_f5m,"first_5m ",f5m_creator,f5m_content,"f5m_content_creator ","open_recall_l5m ",last_5m,l5m_creator,l5m_content,l5m_content_creator,optional_consent_10 ,reason_why_not_10 ,instructions_10_tim _First Click,instructions_10_tim _Last Click,instructions_10_tim _Page Submit,instructions_10_tim _Click Count,ad_10m_time _First Click,ad_10m_time _Last Click,ad_10m_time _Page Submit,ad_10m_time _Click Count,ad_10m,"10m_product ",10m_brand,10m_brand_product,open_recall_f10m,"first_10m ",f10m_creator,f10m_content,f10m_content_creator,"open_recall_l10m ",last_10m,"l10m_creator ",l10m_content,l10m_content_creator,continuation_5,"tiktok_buy ","tiktok_estimate ",age,gender,college,collegeyear,race,"feedback ",PROLIFIC_PID,recall,treatment
+Start Date,End Date,Response Type,IP Address,Progress,Duration (in seconds),Finished,Recorded Date,Response ID,Recipient Last Name,Recipient First Name,Recipient Email,External Data Reference,Location Latitude,Location Longitude,Distribution Channel,User Language,"University of Chicago
+
+Online Consent Form for Research Participation
+
+Study Number: IRB25-1066
+
+Researcher: Leonardo Bursztyn, Alex Imas, Chris Roth, Rafael Jiménez-Durán
+
+ 
+
+Description: You will be asked to fill out a short survey. Participation is voluntary and takes around 15 minutes.
+
+ 
+
+Incentives: Upon completion of this survey, you will be compensated by your survey provider. In addition, you may have the opportunity to earn a bonus payment by successfully completing a set of additional steps later in the survey. You will be asked to consent to these additional steps within the survey; if you choose not to participate or do not meet the eligibility criteria, you will still receive the standard compensation for your time up until that point.
+
+ 
+
+Risks and Benefits: There are no foreseeable risks associated with this study beyond those involved in everyday life. The research team cannot and does not guarantee or promise that you will receive any benefits from this study.
+
+
+
+Confidentiality: Information not containing identifiers may be used in future research or shared with other researchers without your additional consent. If you decide to withdraw, data collected up until the point of withdrawal may still be included in the analysis.
+
+ 
+
+Contacts & Questions: If you have questions or concerns about the study, you can contact the researcher at bursztyn@uchicago.edu.
+
+If you have any questions about your rights as a participant in this research, feel you have been harmed, or wish to discuss other study-related concerns with someone who is not part of the research team, you can contact the University of Chicago Social & Behavioral Sciences Institutional Review Board (IRB) Office by phone at (773) 702-2915, or by email at sbs-irb@uchicago.edu
+
+ 
+
+Consent: Participation is voluntary. Refusal to participate or withdrawing from the research will involve no penalty or loss of benefits to which you might otherwise be entitled. 
+
+By clicking “Agree” below, you confirm that you have read the consent form, are at least 18 years old, and agree to participate in the research. Please print or save a copy of this page for your records.",Are you taking this survey on an iPhone?,"On your iPhone, do you use both the TikTok and Youtube apps regularly?","We’re interested in your scrolling behavior. To participate, we would need you to:
+
+
+1. Screen-record a 5-minute scrolling session on your phone.
+2. Correctly upload the video to receive a $3 bonus payment.
+
+Your uploaded files are securely stored on our university’s cloud platform and we will not share them with anyone outside the research team.
+
+Would you like to take part in this study?",You indicated that you would not like to participate in this study. Please explain why in full sentences.,Timing - First Click,Timing - Last Click,Timing - Page Submit,Timing - Click Count,Timing - First Click,Timing - Last Click,Timing - Page Submit,Timing - Click Count,What do you remember from the last ad shown during your TikTok scrolling session?,"You indicated that you remember the brand shown in the last ad on TikTok during your 5-minute scrolling session. Which brand do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn't perfect.","You indicated that you remember the product shown in the last ad on TikTok during your 5-minute scrolling session. Which product do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn't perfect.","You indicated that you remember the brand and product shown in the last ad on TikTok during your 5-minute scrolling session. Which brand and product do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn't perfect.","What do you remember from the very first video shown during your TikTok scrolling session?
+
+Please reply in full sentences.",What do you remember from the very first video shown during your TikTok scrolling session?,"You indicated that you remember the creator from the first video on TikTok during your 5-minute scrolling session. Which creator do you remember seeing?
+
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember the content or topic from the first video on TikTok during your 5-minute scrolling session. Which content or topic do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember both the creator and the content or topic from the first video on TikTok during your 5-minute scrolling session. Which creator and what content or topic do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","What do you remember from the video shown before the last ad during your TikTok scrolling session?
+
+Please reply in full sentences.",What do you remember from the video shown before the last ad during your TikTok scrolling session?,"You indicated that you remember the creator from the video shown before the last ad during your TikTok scrolling session. Which creator do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember the topic or content from the video shown before the last ad during your TikTok scrolling session. Which topic or content do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember both the creator and the topic or content from the video shown before the last ad during your TikTok scrolling session. Which creator and what topic or content do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","We’re interested in your scrolling behavior. To participate, we would need you to:
+
+
+1. Screen-record a 10-minute scrolling session on your phone.
+2. Correctly upload the video to receive a $3 bonus payment.
+
+Your uploaded files are securely stored on our university’s cloud platform and we will not share them with anyone outside the research team.
+
+Would you like to take part in this study?",You indicated that you would not like to participate in this study. Please explain why in full sentences.,Timing - First Click,Timing - Last Click,Timing - Page Submit,Timing - Click Count,Timing - First Click,Timing - Last Click,Timing - Page Submit,Timing - Click Count,What do you remember from the last ad shown during your TikTok scrolling session?,"You indicated that you remember the product shown in the last ad on TikTok during your 10-minute scrolling session. Which product do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn't perfect.","You indicated that you remember the brand shown in the last ad on TikTok during your 10-minute scrolling session. Which brand do you remember seeing? 
+
+We are interested in your honest answer, even if your memory isn't perfect.","You indicated that you remember the brand and product shown in the last ad on TikTok during your 10-minute scrolling session. Which brand and product do you remember seeing?  
+
+We are interested in your honest answer, even if your memory isn't perfect.","What do you remember from the very first video shown during your TikTok scrolling session? 
+
+Please reply in full sentences.",What do you remember from the very first video shown during your TikTok scrolling session?,"You indicated that you remember the creator from the first video on TikTok during your 5-minute scrolling session. Which creator do you remember seeing?
+
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember the content or topic from the first video on TikTok during your 5-minute scrolling session. Which content or topic do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember both the creator and the content or topic from the first video on TikTok during your 5-minute scrolling session. Which creator and what content or topic do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","What do you remember from the video shown before the last ad during your TikTok scrolling session?
+
+Please reply in full sentences.",What do you remember from the video shown before the last ad during your TikTok scrolling session?,"You indicated that you remember the creator from the video shown before the last ad during your TikTok scrolling session. Which creator do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember the topic or content from the video shown before the last ad during your TikTok scrolling session. Which topic or content do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.","You indicated that you remember both the creator and the topic or content from the video shown before the last ad during your TikTok scrolling session. Which creator and what topic or content do you remember seeing?
+
+We are interested in your honest answer, even if your memory isn’t perfect.",Would you like to continue scrolling on TikTok for 1 more minute?,Have you ever bought something you saw on an ad on TikTok?,Please estimate your average daily TikTok usage over the past week (in minutes).,"We would now like to ask you a few demographic questions
+
+
+Please enter your age:",What is your gender?,Are you currently enrolled in college?,In what year of college are you currently enrolled?,What is your race/ethnicity?,Do you have any feedback for the research team you would like to share?,PROLIFIC_PID,recall,treatment
+"{""ImportId"":""startDate"",""timeZone"":""America/Denver""}","{""ImportId"":""endDate"",""timeZone"":""America/Denver""}","{""ImportId"":""status""}","{""ImportId"":""ipAddress""}","{""ImportId"":""progress""}","{""ImportId"":""duration""}","{""ImportId"":""finished""}","{""ImportId"":""recordedDate"",""timeZone"":""America/Denver""}","{""ImportId"":""_recordId""}","{""ImportId"":""recipientLastName""}","{""ImportId"":""recipientFirstName""}","{""ImportId"":""recipientEmail""}","{""ImportId"":""externalDataReference""}","{""ImportId"":""locationLatitude""}","{""ImportId"":""locationLongitude""}","{""ImportId"":""distributionChannel""}","{""ImportId"":""userLanguage""}","{""ImportId"":""QID83""}","{""ImportId"":""QID51""}","{""ImportId"":""QID109""}","{""ImportId"":""QID15""}","{""ImportId"":""QID18_TEXT""}","{""ImportId"":""QID53_FIRST_CLICK""}","{""ImportId"":""QID53_LAST_CLICK""}","{""ImportId"":""QID53_PAGE_SUBMIT""}","{""ImportId"":""QID53_CLICK_COUNT""}","{""ImportId"":""QID52_FIRST_CLICK""}","{""ImportId"":""QID52_LAST_CLICK""}","{""ImportId"":""QID52_PAGE_SUBMIT""}","{""ImportId"":""QID52_CLICK_COUNT""}","{""ImportId"":""QID9""}","{""ImportId"":""QID19_TEXT""}","{""ImportId"":""QID20_TEXT""}","{""ImportId"":""QID21_TEXT""}","{""ImportId"":""QID99_TEXT""}","{""ImportId"":""QID86""}","{""ImportId"":""QID88_TEXT""}","{""ImportId"":""QID89_TEXT""}","{""ImportId"":""QID90_TEXT""}","{""ImportId"":""QID98_TEXT""}","{""ImportId"":""QID87""}","{""ImportId"":""QID91_TEXT""}","{""ImportId"":""QID92_TEXT""}","{""ImportId"":""QID93_TEXT""}","{""ImportId"":""QID12""}","{""ImportId"":""QID25_TEXT""}","{""ImportId"":""QID55_FIRST_CLICK""}","{""ImportId"":""QID55_LAST_CLICK""}","{""ImportId"":""QID55_PAGE_SUBMIT""}","{""ImportId"":""QID55_CLICK_COUNT""}","{""ImportId"":""QID54_FIRST_CLICK""}","{""ImportId"":""QID54_LAST_CLICK""}","{""ImportId"":""QID54_PAGE_SUBMIT""}","{""ImportId"":""QID54_CLICK_COUNT""}","{""ImportId"":""QID10""}","{""ImportId"":""QID26_TEXT""}","{""ImportId"":""QID14_TEXT""}","{""ImportId"":""QID27_TEXT""}","{""ImportId"":""QID100_TEXT""}","{""ImportId"":""QID94""}","{""ImportId"":""QID95_TEXT""}","{""ImportId"":""QID96_TEXT""}","{""ImportId"":""QID97_TEXT""}","{""ImportId"":""QID101_TEXT""}","{""ImportId"":""QID102""}","{""ImportId"":""QID103_TEXT""}","{""ImportId"":""QID104_TEXT""}","{""ImportId"":""QID105_TEXT""}","{""ImportId"":""QID106""}","{""ImportId"":""QID49""}","{""ImportId"":""QID107_TEXT""}","{""ImportId"":""QID37_TEXT""}","{""ImportId"":""QID38""}","{""ImportId"":""QID39""}","{""ImportId"":""QID40""}","{""ImportId"":""QID41""}","{""ImportId"":""QID47_TEXT""}","{""ImportId"":""PROLIFIC_PID""}","{""ImportId"":""recall""}","{""ImportId"":""treatment""}"
+2025-07-10 09:41:24,2025-07-10 09:42:41,IP Address,128.135.204.11,100,77,True,2025-07-10 09:42:42,R_7niL5f2IPqfsIIK,,,,,41.8018,-87.5993,anonymous,EN,I agree to participate in the research. I confirm that I am above 18 years of age or older.,Yes,,"Yes, I would like to take part in this study.",,0,0,3.264,0,,,,,,,,,,,,,,d,The creator,dd,,,,,,,,,,,,,,,,,,,,,,,,,,,"Yes, I would like to continue scrolling on TikTok for 1 more minute.",Yes,1,22,Non-binary / third gender,No,,Asian non Hispanic,222,,video before last ad,0
+2025-07-10 10:27:07,2025-07-10 10:41:48,IP Address,37.201.195.53,100,881,True,2025-07-10 10:41:49,R_8jUTvRDbJ3F7o2v,,,,,51.2399,6.6917,anonymous,EN,I agree to participate in the research. I confirm that I am above 18 years of age or older.,Yes,,,,,,,,,,,,,,,,,,,,,,,,,,"Yes, I would like to take part in this study.",,0,0,35.838,0,,,,,,,,,d,The creator,df,,,,,,,,"Yes, I would like to continue scrolling on TikTok for 1 more minute.",Yes,45,25,Male,Yes,1st year,Asian non Hispanic,rerre,,first video,1

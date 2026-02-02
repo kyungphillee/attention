@@ -1,0 +1,215 @@
+---
+title: "R attention"
+format: html
+editor: visual
+---
+
+
+
+## Running Code
+
+
+
+```{r}
+library(tidyverse)
+
+# 1. Load and clean data
+df <- read_csv(
+  "/Users/kyungphillee/Library/CloudStorage/Dropbox/attention/merged_dataset.csv",
+  show_col_types = FALSE
+) %>%
+  slice(-1) %>%                      # drop the import‐info row
+  rename_with(str_trim) %>%          # trim whitespace in column names
+  mutate(
+    # coerce treatment to integer (drop any non‐numeric rows)
+    treatment = as.integer(treatment)
+  ) %>%
+  filter(!is.na(treatment))          # remove rows where treatment failed to parse
+
+# 2. Filter mobile & TikTok users and consent
+no_str <- "No, I would not like to take part in this study."
+df <- df %>%
+  filter(
+    str_trim(mobile_phone) != "No",
+    str_trim(tiktok_user)   != "No"
+  ) %>%
+  filter(
+    !(treatment == 0 & optional_consent_5    == no_str),
+    !(treatment == 1 & optional_consent_10   == no_str),
+    !(treatment == 2 & `optional_consent_5+5`== no_str),
+    !(treatment == 3 & optional_consent_5y   == no_str)
+  )
+
+# 3. Map the proper ad‐response column into one “response” variable
+df <- df %>%
+  mutate(
+    response = case_when(
+      treatment == 0 ~ ad_5m,
+      treatment == 1 ~ ad_10m,
+      treatment == 2 ~ `ad_5m+5m`,
+      treatment == 3 ~ ad_5m_yt,
+      TRUE           ~ NA_character_
+    )
+  )
+
+# 4. Rename exposure columns
+df <- df %>%
+  rename(
+    total_load  = total_ad_load,
+    avg_time_sec = `average_time_per_ad (sec)`
+  ) %>%
+  mutate(
+    total_load   = as.numeric(total_load),
+    avg_time_sec = as.numeric(avg_time_sec)
+  )
+
+# 5. Define recall indicators
+df <- df %>%
+  mutate(
+    any_recall = response != "Nothing at all",
+    is_brand   = response == "The brand",
+    is_product = response == "The product",
+    is_both    = response == "The brand and product"
+  )
+
+# 6. Helper for binned plots
+plot_binned <- function(data, x, y, xlab, ylab, ttl) {
+  data %>%
+    filter(!is.na(.data[[x]]), !is.na(.data[[y]])) %>%
+    mutate(bin = ntile(.data[[x]], 5)) %>%
+    group_by(bin) %>%
+    summarize(
+      mean_x = mean(.data[[x]], na.rm = TRUE),
+      rate   = mean(.data[[y]], na.rm = TRUE)
+    ) %>%
+    ggplot(aes(x = mean_x, y = rate)) +
+      geom_line() + geom_point() +
+      labs(x = xlab, y = ylab, title = ttl) +
+      theme_minimal()
+}
+```
+
+
+
+This is the respondent's supposed recall rate (ranging from recalling anything, the brand, the product, or brand AND product) vs. total ad load
+
+
+
+```{r}
+# -- vs. total_load
+plot_binned(df, "total_load", "any_recall",
+            "Total Ad Load", "Recall Rate",
+            "Proposed Any Recall vs Total Ad Load")
+
+plot_binned(df, "total_load", "is_brand",
+            "Total Ad Load", "Brand Recall Rate",
+            "Proposed Brand Recall vs Total Ad Load")
+
+plot_binned(df, "total_load", "is_product",
+            "Total Ad Load", "Product Recall Rate",
+            "Proposed Product Recall vs Total Ad Load")
+
+plot_binned(df, "total_load", "is_both",
+            "Total Ad Load", "Brand & Product Recall Rate",
+            "Proposed Brand & Product Recall vs Total Ad Load")
+```
+
+
+
+This is the respondent's supposed recall rate (ranging from recalling anything, the brand, the product, or brand AND product) vs. average time per ad (in seconds)
+
+
+
+```{r}
+# -- vs. avg_time_sec
+plot_binned(df, "avg_time_sec", "any_recall",
+            "Average Time per Ad (sec)", "Recall Rate",
+            "Proposed Any Recall vs Avg Time per Ad")
+
+plot_binned(df, "avg_time_sec", "is_brand",
+            "Average Time per Ad (sec)", "Brand Recall Rate",
+            "Proposed Brand Recall vs Avg Time per Ad")
+
+plot_binned(df, "avg_time_sec", "is_product",
+            "Average Time per Ad (sec)", "Product Recall Rate",
+            "Proposed Product Recall vs Avg Time per Ad")
+
+plot_binned(df, "avg_time_sec", "is_both",
+            "Average Time per Ad (sec)", "Brand & Product Recall Rate",
+            "Proposed Brand & Product Recall vs Avg Time per Ad")
+
+
+```
+
+
+
+Here's one of many interactions we can measure. We chose gender & average time spent per ad
+
+
+
+```{r}
+library(tidyverse)
+library(broom)
+
+# 1. Map response & define is_brand
+df <- df %>%
+  mutate(
+    response = case_when(
+      treatment == 0 ~ ad_5m,
+      treatment == 1 ~ ad_10m,
+      treatment == 2 ~ `ad_5m+5m`,
+      treatment == 3 ~ ad_5m_yt,
+      TRUE           ~ NA_character_
+    ),
+    is_brand = as.integer(response == "The brand")
+  )
+
+# 2. Ensure avg_time_sec is numeric
+df <- df %>%
+  mutate(avg_time_sec = as.numeric(avg_time_sec))
+
+# 3. Clean gender
+df <- df %>%
+  mutate(gender = str_trim(gender) %>% factor())
+
+# 4. Drop rows with missing outcome, avg_time, or gender
+model_df <- df %>%
+  filter(!is.na(is_brand), !is.na(avg_time_sec), !is.na(gender))
+
+# 5. Fit logistic regression with interaction
+logit_int <- glm(
+  is_brand ~ avg_time_sec * gender,
+  data   = model_df,
+  family = binomial(link = "logit")
+)
+
+# 6. Display coefficient table with 95% CIs
+tidy(logit_int, conf.int = TRUE) %>%
+  print()
+
+# 7. Create grid for predicted probabilities
+avg_seq <- seq(
+  from = min(model_df$avg_time_sec, na.rm = TRUE),
+  to   = max(model_df$avg_time_sec, na.rm = TRUE),
+  length.out = 100
+)
+
+pred_df <- expand_grid(
+  avg_time_sec = avg_seq,
+  gender       = levels(model_df$gender)
+) %>%
+  mutate(pred_prob = predict(logit_int, newdata = ., type = "response"))
+
+# 8. Plot predicted probabilities
+pred_df %>%
+  ggplot(aes(x = avg_time_sec, y = pred_prob, color = gender)) +
+    geom_line(size = 1) +
+    labs(
+      x     = "Average Time per Ad (sec)",
+      y     = "Predicted Probability of Brand Recall",
+      title = "Interaction: Gender × Avg Time per Ad"
+    ) +
+    theme_minimal()
+
+```
+
