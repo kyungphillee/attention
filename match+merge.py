@@ -41,7 +41,7 @@ FINAL_OUTPUT = os.path.join(
 )
 
 # 3) OpenAI config
-openai.api_key = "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"
+openai.api_key = # fill in if necessary
 client = OpenAI(api_key=openai.api_key)
 LLM_MODEL = "gpt-4.1-mini"
 
